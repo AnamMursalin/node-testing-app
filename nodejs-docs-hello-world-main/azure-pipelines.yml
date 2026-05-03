@@ -1,0 +1,67 @@
+trigger:
+- main
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  azureSubscription: 'azure-service-conn'
+  appName: 'your-app-service-name'
+
+stages:
+
+- stage: Build
+  jobs:
+  - job: BuildJob
+    steps:
+
+    - task: NodeTool@0
+      inputs:
+        versionSpec: '18.x'
+
+    # Backend
+    - script: |
+        cd backend
+        npm install
+      displayName: 'Install Backend'
+
+    # Frontend
+    - script: |
+        cd frontend
+        npm install
+        npm run build
+      displayName: 'Build Frontend'
+
+    # Copy frontend build into backend
+    - script: |
+        mkdir -p backend/frontend
+        cp -r frontend/build backend/frontend
+      displayName: 'Merge frontend into backend'
+
+    - task: ArchiveFiles@2
+      inputs:
+        rootFolderOrFile: 'backend'
+        archiveType: zip
+        archiveFile: '$(Build.ArtifactStagingDirectory)/app.zip'
+
+    - publish: '$(Build.ArtifactStagingDirectory)/app.zip'
+      artifact: drop
+
+
+- stage: Deploy
+  jobs:
+  - deployment: DeployWeb
+    environment: 'production'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+
+          - download: current
+            artifact: drop
+
+          - task: AzureWebApp@1
+            inputs:
+              azureSubscription: $(azureSubscription)
+              appName: $(appName)
+              package: '$(Pipeline.Workspace)/drop/app.zip'
